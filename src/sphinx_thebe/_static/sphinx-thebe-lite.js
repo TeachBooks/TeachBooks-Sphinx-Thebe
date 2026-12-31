@@ -1,3 +1,38 @@
+// Typesets math in Thebe output with KaTeX, in place of Thebe's MathJax typesetter
+class KaTeXTypesetter {
+  typeset(element) {
+    // Reuse the page's KaTeX settings (e.g. macros from sphinxcontrib-katex)
+    const pageOptions = typeof katex_options === "undefined" ? {} : katex_options;
+    const pageDelimiters = pageOptions.delimiters || [];
+    // Jupyter output needs these, including single dollars
+    const jupyterDelimiters = [
+        { left: "$$", right: "$$", display: true },
+        { left: "$", right: "$", display: false },
+        { left: "\\(", right: "\\)", display: false },
+        { left: "\\[", right: "\\]", display: true },
+        ...["equation", "align", "alignat", "gather", "CD"].flatMap((env) =>
+          [env, `${env}*`].map((name) => ({
+            left: `\\begin{${name}}`,
+            right: `\\end{${name}}`,
+            display: true,
+          }))
+        ),
+    ];
+    const delimiters = [
+      ...pageDelimiters,
+      ...jupyterDelimiters.filter(
+        (ours) => !pageDelimiters.some((theirs) => theirs.left === ours.left)
+      ),
+    ].sort((a, b) => b.left.length - a.left.length); // "$$" must be tried before "$"
+
+    window.renderMathInElement(element, {
+      throwOnError: false,
+      ...pageOptions,
+      delimiters,
+    });
+  }
+}
+
 // Taken from a cell in the book which hasn't been converted by Thebe yet
 // This gets converted into an empty Thebe cell when calling the render function on it
 const newCellHtml = `<div class="cell docutils container">
@@ -423,6 +458,12 @@ var initThebe = async () => {
   configureThebe(THEBE_CONFIG);
   modifyDOMForThebe();
   await thebelab.bootstrap(THEBE_CONFIG);
+
+  // Use KaTeX if the page provides it. MathJax is only downloaded on first use
+  // by its typesetter, so replacing the typesetter here also prevents that.
+  if (window.renderMathInElement) {
+    thebe.notebook.rendermime.latexTypesetter = new KaTeXTypesetter();
+  }
 
   setupSpecialTaggedElements();
 
